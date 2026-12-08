@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+def runNumber = System.getenv("GITHUB_RUN_NUMBER")
+
+android {
+    namespace 'com.cinderbyte.kokugo'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.cinderbyte.kokugo"
+        minSdk 24
+        targetSdk 34
+        // every GitHub build gets a higher number, so updates install over the old app
+        versionCode runNumber ? runNumber.toInteger() : 1
+        versionName "1.0." + (runNumber ?: "0")
+    }
+
+    // Fixed key kept in this private repo so every build can update the installed app.
+    signingConfigs {
+        release {
+            storeFile file("kokugo.keystore")
+            storePassword "P8ztfRb1gsEcuN1qw0JcQ6I_"
+            keyAlias "kokugo"
+            keyPassword "P8ztfRb1gsEcuN1qw0JcQ6I_"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress 'gz'
+    }
+}

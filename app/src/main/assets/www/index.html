@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>国語辞典</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header id="searchbar">
+    <div class="sb-row">
+      <span class="sb-seal" aria-hidden="true">辞</span>
+      <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+             enterkeyhint="search" placeholder="ことばを入力（漢字・かな・ローマ字）">
+      <button id="clear" class="icon-btn" aria-label="消去" hidden>×</button>
+    </div>
+    <div class="modes" role="tablist">
+      <button data-mode="head" class="on">見出し</button>
+      <button data-mode="end">後方一致</button>
+      <button data-mode="mean">意味から</button>
+    </div>
+  </header>
+  <main id="view"></main>
+  <nav id="tabs">
+    <button data-tab="search" class="on"><span class="ti">検</span><span>検索</span></button>
+    <button data-tab="history"><span class="ti">歴</span><span>履歴</span></button>
+    <button data-tab="book"><span class="ti">帳</span><span>単語帳</span></button>
+    <button data-tab="settings"><span class="ti">設</span><span>設定</span></button>
+  </nav>
+  <div id="hl" hidden></div>
+  <div id="sheet-bg" hidden></div>
+  <section id="sheet" hidden></section>
+  <div id="toast" hidden></div>
+  <div id="boot">
+    <div class="boot-seal">国語<br>辞典</div>
+    <div id="boot-msg">辞書を準備しています…</div>
+    <div class="bar"><i id="boot-bar"></i></div>
+    <div class="boot-sub">初回のみ数秒かかります</div>
+  </div>
+</div>
+<script src="lang.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
