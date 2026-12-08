@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     /** Bump when assets/kokugo.db.gz changes so the new data is unpacked. */
     private static final String DB_VERSION = "1";
     private static final String DB_ASSET = "kokugo.db.gz";
+    private static final String DB_PLAIN = "kokugo.db";
 
     private static final Object LOCK = new Object();
     private static volatile SQLiteDatabase db;
@@ -145,7 +146,7 @@ public class MainActivity extends Activity {
         }
         File tmp = new File(dest.getPath() + ".tmp");
         long done = 0;
-        try (InputStream in = new GZIPInputStream(getAssets().open(DB_ASSET), 1 << 16);
+        try (InputStream in = openDbAsset();
              OutputStream out = new FileOutputStream(tmp)) {
             byte[] buf = new byte[1 << 16];
             int n;
@@ -157,6 +158,18 @@ public class MainActivity extends Activity {
         }
         if (dest.exists() && !dest.delete()) throw new Exception("cannot replace old dictionary");
         if (!tmp.renameTo(dest)) throw new Exception("cannot move dictionary into place");
+    }
+
+    /**
+     * The Android build unpacks .gz assets, so the APK normally holds the plain
+     * kokugo.db (stored zip-compressed). Fall back to the .gz name just in case.
+     */
+    private InputStream openDbAsset() throws java.io.IOException {
+        try {
+            return getAssets().open(DB_PLAIN);
+        } catch (java.io.FileNotFoundException e) {
+            return new GZIPInputStream(getAssets().open(DB_ASSET), 1 << 16);
+        }
     }
 
     @Override
