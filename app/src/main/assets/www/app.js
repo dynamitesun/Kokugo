@@ -270,39 +270,39 @@
     return rows.map((r) => ({ id: r[0], word: r[1], reading: r[2], pos: r[3], posTitle: r[4], common: r[5], kj: r[6], body: JSON.parse(r[7]) }));
   }
 
-  function rubyHtml(text, ruby) {
-    if (!ruby || !ruby.length || !settings.furigana) return esc(text);
-    const KANJI = /[\u3400-\u9fff\uf900-\ufaff々]/;
-    // Prefer an occurrence that is not part of a longer kanji run (学ぶ, not 学問).
-    const find = (base, from) => {
-      let first = -1;
-      for (let i = text.indexOf(base, from); i >= 0; i = text.indexOf(base, i + 1)) {
-        if (first < 0) first = i;
-        const before = text[i - 1] || '', after = text[i + base.length] || '';
-        if (!KANJI.test(before) && !KANJI.test(after)) return i;
-      }
-      return first;
-    };
-    let out = '', pos = 0;
-    for (const pair of ruby) {
-      const i = find(pair[0], pos);
-      if (i < 0) continue;
-      out += esc(text.slice(pos, i)) + '<ruby>' + esc(pair[0]) + '<rt>' + esc(pair[1]) + '</rt></ruby>';
-      pos = i + pair[0].length;
+  // Text with furigana (flat [start, len, reading, ...], code-point offsets)
+  // and optional bold spans [[a, b], ...] for the headword in examples.
+  function richHtml(text, furi, bold) {
+    const chars = Array.from(text || '');
+    const n = chars.length;
+    const open = new Array(n + 1).fill(0), close = new Array(n + 1).fill(0);
+    for (const [a, b] of bold || []) {
+      if (a >= 0 && b <= n && a < b) { open[a]++; close[b]++; }
     }
-    return out + esc(text.slice(pos));
-  }
-
-  function boldHtml(text, offsets) {
-    if (!offsets || !offsets.length) return esc(text);
-    const chars = Array.from(text);
-    const marks = new Array(chars.length + 1).fill('');
-    for (const [a, b] of offsets) {
-      if (a >= 0 && b <= chars.length && a < b) { marks[a] += '<b>'; marks[b] = '</b>' + marks[b]; }
+    const rubyAt = new Map();
+    if (settings.furigana && furi) {
+      for (let i = 0; i + 2 < furi.length; i += 3) {
+        const a = furi[i], len = furi[i + 1];
+        if (a >= 0 && len > 0 && a + len <= n && !rubyAt.has(a)) rubyAt.set(a, [len, furi[i + 2]]);
+      }
     }
     let out = '';
-    for (let i = 0; i < chars.length; i++) out += marks[i] + esc(chars[i]);
-    return out + marks[chars.length];
+    let i = 0;
+    const tags = (k) => '</b>'.repeat(close[k]) + '<b>'.repeat(open[k]);
+    while (i < n) {
+      const r = rubyAt.get(i);
+      if (r) {
+        const [len, rt] = r;
+        let inner = '';
+        for (let k = i; k < i + len; k++) { if (k > i) inner += tags(k); inner += esc(chars[k]); }
+        out += tags(i) + '<ruby>' + inner + '<rt>' + esc(rt) + '</rt></ruby>';
+        i += len;
+      } else {
+        out += tags(i) + esc(chars[i]);
+        i++;
+      }
+    }
+    return out + '</b>'.repeat(close[n]);
   }
 
   const REL = [['syn', '類義語'], ['ant', '対義語'], ['rel', '関連語'], ['der', '派生語'], ['prv', '熟語・成句'], ['phr', '成句'],
@@ -350,10 +350,10 @@
       html += '<ol class="senses' + (b.s.length === 1 ? ' single' : '') + '">';
       for (const s of b.s) {
         html += '<li class="sense"><div class="gloss tl">' + (s.t || []).map((t) => '<span class="tag">' + esc(t) + '</span>').join('') +
-          s.g.map((g, i) => (i ? '<br>' : '') + rubyHtml(g, s.r)).join('') + '</div>';
+          s.g.map((g, i) => (i ? '<br>' : '') + richHtml(g, s.fg && s.fg[i])).join('') + '</div>';
         if (s.f && s.f.length) html += '<div class="formof">→ ' + s.f.map((w) => '<button class="chip link" data-w="' + esc(w) + '">' + esc(w) + '</button>').join(' ') + '</div>';
         if (settings.examples && s.e && s.e.length) {
-          html += '<ul class="exs">' + s.e.map((x) => '<li class="ex tl">' + boldHtml(x[0], x[2]) +
+          html += '<ul class="exs">' + s.e.map((x) => '<li class="ex tl">' + richHtml(x[0], x[3], x[2]) +
             (x[1] ? '<span class="ex-ref">' + esc(x[1]) + '</span>' : '') + '</li>').join('') + '</ul>';
         }
         html += '</li>';
@@ -363,9 +363,9 @@
       html += '</section>';
     }
 
-    const ety = [];
-    ents.forEach((e) => (e.body.et || []).forEach((t) => { if (!ety.includes(t)) ety.push(t); }));
-    if (ety.length) html += '<div class="sub-h">語源</div>' + ety.map((t) => '<p class="ety tl">' + esc(t).replace(/\n/g, '<br>') + '</p>').join('');
+    const ety = [], etyF = [];
+    ents.forEach((e) => (e.body.et || []).forEach((t, i) => { if (!ety.includes(t)) { ety.push(t); etyF.push((e.body.etf || [])[i]); } }));
+    if (ety.length) html += '<div class="sub-h">語源</div>' + ety.map((t, i) => '<p class="ety tl">' + richHtml(t, etyF[i]).replace(/\n/g, '<br>') + '</p>').join('');
 
     for (const [k, label] of REL) {
       const ws = [];
@@ -518,7 +518,7 @@
         '<span class="r-pos">' + esc(e.posTitle) + '</span></div>' +
         (e.reasons && e.reasons.length ? '<div class="sh-note">' + esc(e.key) + ' ← ' + esc(e.reasons.slice().reverse().join('・')) + '</div>' : '') +
         '<ol class="sh-gloss">' + b.s.slice(0, 3).map((s) => '<li class="tl">' + (s.t || []).map((t) => '<span class="tag">' + esc(t) + '</span>').join('') +
-          rubyHtml(s.g.join(' '), s.r) + '</li>').join('') + '</ol>' +
+          s.g.map((g, i) => richHtml(g, s.fg && s.fg[i])).join(' ') + '</li>').join('') + '</ol>' +
         (b.s.length > 3 ? '<div class="muted small">ほか ' + (b.s.length - 3) + ' 件の語義</div>' : '') +
         '<div class="sh-actions"><button class="btn" data-open="' + e.id + '">詳しく見る</button>' +
         '<button class="btn ghost" data-star="' + e.id + '">' + (isBooked(e.id) ? '★ 登録済み' : '☆ 単語帳') + '</button></div></div>';
@@ -582,7 +582,7 @@
       '<input type="range" min="85" max="160" step="5" value="' + settings.size + '" id="size">' +
       '<div class="size-preview">言葉は心の使いである。</div></div>' +
       '<div class="set-row"><span>テーマ</span>' + seg('theme', [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']]) + '</div>' +
-      '<div class="set-row"><span class="lbl">ふりがな<small>定義文中の難しい漢字にルビを表示</small></span>' + sw('furigana') + '</div>' +
+      '<div class="set-row"><span class="lbl">ふりがな<small>定義・例文・語源のすべての漢字に読みを表示</small></span>' + sw('furigana') + '</div>' +
       '<div class="set-row"><span class="lbl">例文を表示<small>語義ごとの用例</small></span>' + sw('examples') + '</div></div>' +
       '<div class="set-title">データ</div><div class="set-group">' +
       '<div class="set-row"><span>単語帳を書き出す</span><button class="text-btn" data-act="export">共有</button></div>' +

@@ -7,6 +7,7 @@ An offline Japanese–Japanese dictionary for Android by Cinderbyte Studios.
 - 後方一致 (ends-with) search, wildcard search (`*的`, `?気`), and 意味から (search inside definitions)
 - Tap any word inside a definition or example to see its meaning in a popup
 - Select text in any app → **国語辞典で調べる**, or share text to the app
+- Furigana over every kanji in definitions, examples and etymology (switchable)
 - History, 単語帳 (bookmarks, exportable), font size, light/dark theme, furigana toggle
 - Fully offline: the whole dictionary is inside the APK
 
@@ -17,7 +18,7 @@ Every push to `main` builds the app on GitHub. Open the newest **Release** on yo
 ## Rebuilding the dictionary data
 
 ```
-pip install wordfreq
+pip install wordfreq fugashi unidic-lite
 curl -O https://kaikki.org/dictionary/downloads/ja/ja-extract.jsonl.gz
 curl -O https://kaikki.org/dictionary/Japanese/kaikki.org-dictionary-Japanese.jsonl
 python3 tools/build_db.py ja-extract.jsonl.gz kokugo.db kaikki.org-dictionary-Japanese.jsonl

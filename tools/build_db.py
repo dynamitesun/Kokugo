@@ -96,6 +96,99 @@ def words(lst, limit=80):
     return out
 
 
+# ---------- furigana ----------
+KANJI_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff々〆ヶ]")
+_tagger = None
+
+
+def tagger():
+    global _tagger
+    if _tagger is None:
+        try:
+            import fugashi  # pip install fugashi unidic-lite
+            _tagger = fugashi.Tagger()
+        except ImportError:
+            print("fugashi not installed: furigana disabled")
+            _tagger = False
+    return _tagger
+
+
+def split_okurigana(surface, reading):
+    """食べ/タベ -> [(0, 1, 'た')]: ruby only over the kanji runs of a token."""
+    reading = to_hira(reading)
+    parts = re.findall(r"[\u3400-\u9fff\uf900-\ufaff々〆ヶ]+|[^\u3400-\u9fff\uf900-\ufaff々〆ヶ]+", surface)
+    pat = "".join("(.+?)" if KANJI_RE.match(p) else re.escape(to_hira(p)) for p in parts)
+    m = re.fullmatch(pat, reading)
+    if not m:
+        return [(0, len(surface), reading)] if reading != to_hira(surface) else []
+    out, pos, g = [], 0, 1
+    for p in parts:
+        if KANJI_RE.match(p):
+            out.append((pos, len(p), m.group(g)))
+            g += 1
+        pos += len(p)
+    return out
+
+
+def find_standalone(text, base, start):
+    """Find base, preferring a spot not inside a longer kanji run (学ぶ, not 学問)."""
+    first = -1
+    i = text.find(base, start)
+    while i >= 0:
+        if first < 0:
+            first = i
+        before = text[i - 1] if i > 0 else ""
+        after = text[i + len(base)] if i + len(base) < len(text) else ""
+        if not KANJI_RE.match(before or " ") and not KANJI_RE.match(after or " "):
+            return i
+        i = text.find(base, i + 1)
+    return first
+
+
+def furigana(text, ruby=None):
+    """Flat list [start, length, reading, ...] (code-point offsets) covering
+    every kanji in text. Wiktionary's own ruby wins; the rest comes from
+    MeCab (fugashi + UniDic)."""
+    if not text or not KANJI_RE.search(text):
+        return []
+    spans = []
+    covered = [False] * len(text)
+    pos = 0
+    for pair in ruby or []:
+        if len(pair) < 2 or not pair[0]:
+            continue
+        i = find_standalone(text, pair[0], pos)
+        if i < 0:
+            i = find_standalone(text, pair[0], 0)
+        if i < 0 or any(covered[i:i + len(pair[0])]):
+            continue
+        spans.append((i, len(pair[0]), pair[1]))
+        for k in range(i, i + len(pair[0])):
+            covered[k] = True
+        pos = i + len(pair[0])
+    t = tagger()
+    if t:
+        cur = 0
+        for w in t(text):
+            surf = w.surface
+            i = text.find(surf, cur)
+            if i < 0:
+                continue
+            cur = i + len(surf)
+            if not KANJI_RE.search(surf) or any(covered[i:i + len(surf)]):
+                continue
+            kana = w.feature.kana if len(w.feature) > 6 else None
+            if not kana or kana == "*":
+                continue
+            for a, n, rt in split_okurigana(surf, kana):
+                spans.append((i + a, n, rt))
+    spans.sort()
+    flat = []
+    for a, n, rt in spans:
+        flat += [a, n, rt]
+    return flat
+
+
 def ruby_reading(word, ruby):
     """Rebuild the kana reading of word from ruby pairs [[base, rt], ...]."""
     out, pos = "", 0
@@ -223,20 +316,20 @@ def main():
             sd = {"g": gl}
             if lab:
                 sd["t"] = lab
-            if s.get("ruby"):
-                sd["r"] = s["ruby"]
+            fg = [furigana(g, s.get("ruby")) for g in gl]
+            if any(fg):
+                sd["fg"] = fg
             exs = []
             for e in s.get("examples") or []:
                 txt = e.get("text") or e.get("translation")
                 if not txt:
                     continue
-                ex = [txt]
                 ref = e.get("ref") or ""
-                bo = e.get("bold_text_offsets") or [] if e.get("text") else []
-                if ref or bo:
-                    ex.append(ref)
-                if bo:
-                    ex.append(bo)
+                bo = (e.get("bold_text_offsets") or []) if e.get("text") else []
+                fu = furigana(txt, e.get("ruby"))
+                ex = [txt, ref, bo, fu]
+                while len(ex) > 1 and not ex[-1]:
+                    ex.pop()
                 exs.append(ex)
             if exs:
                 sd["e"] = exs[:6]
@@ -283,6 +376,9 @@ def main():
             body["kun"] = list(dict.fromkeys(kun))
         if d.get("etymology_texts"):
             body["et"] = d["etymology_texts"]
+            etf = [furigana(t) for t in body["et"]]
+            if any(etf):
+                body["etf"] = etf
         for fld, short in (("synonyms", "syn"), ("antonyms", "ant"), ("related", "rel"),
                            ("derived", "der"), ("proverbs", "prv"), ("phrases", "phr"),
                            ("hypernyms", "hyper"), ("hyponyms", "hypo"),
@@ -346,7 +442,7 @@ def main():
     db.execute("INSERT INTO meta VALUES('entries', ?)", (str(len(rows)),))
     db.execute("INSERT INTO meta VALUES('source', 'Japanese Wiktionary via kaikki.org (wiktextract)')")
     db.execute("INSERT INTO meta VALUES('built', ?)", (__import__('datetime').date.today().isoformat(),))
-    db.execute("INSERT INTO meta VALUES('dbversion', '1')")
+    db.execute("INSERT INTO meta VALUES('dbversion', '2')")
     db.commit()
     db.execute("VACUUM")
     db.close()

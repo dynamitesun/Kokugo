@@ -38,7 +38,7 @@ import java.util.zip.GZIPInputStream;
 public class MainActivity extends Activity {
 
     /** Bump when assets/kokugo.db.gz changes so the new data is unpacked. */
-    private static final String DB_VERSION = "1";
+    private static final String DB_VERSION = "2";
     private static final String DB_ASSET = "kokugo.db.gz";
     private static final String DB_PLAIN = "kokugo.db";
 
