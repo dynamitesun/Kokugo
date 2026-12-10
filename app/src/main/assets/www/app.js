@@ -28,7 +28,7 @@
     set(k, v) { try { N.setPref(k, JSON.stringify(v)); } catch (e) { /* ignore */ } },
   };
 
-  let settings = Object.assign({ size: 100, theme: 'auto', furigana: true, examples: true }, Pref.get('settings', {}));
+  let settings = Object.assign({ size: 100, theme: 'auto', furigana: true, examples: true, tapMode: 'open' }, Pref.get('settings', {}));
   delete settings.mode;
   let historyList = Pref.get('history', []); // [{id, w, r, k, t}]
   let book = Pref.get('book', []); // [{id, w, r, k, g, t}]
@@ -92,7 +92,7 @@
     const page = stack[stack.length - 1];
     $('#searchbar').hidden = !(tab === 'search' && !page);
     hideHl();
-    if (page && page.type === 'entry') return renderEntry(page.id);
+    if (page && page.type === 'entry') return renderEntry(page.id, page);
     if (tab === 'search') return renderSearch();
     if (tab === 'history') return renderHistory();
     if (tab === 'book') return renderBook();
@@ -248,7 +248,7 @@
       '<li>活用形のままでOK：<b>食べた</b>・<b>書かれて</b>・<b>きれいだった</b></li>' +
       '<li>ローマ字でも：<b>tabemono</b></li>' +
       '<li>ワイルドカード：<b>*的</b>・<b>?気</b>（後方一致もあります）</li>' +
-      '<li>定義文の中の言葉をタップすると、その場で意味を表示</li>' +
+      '<li>定義や例文の中の言葉をタップすると、その言葉のページへ</li>' +
       '<li>他のアプリで文字を選択 →「国語辞典」で検索</li></ul></div>';
     const total = sql("SELECT v FROM meta WHERE k='entries'");
     if (total.length) html += '<div class="muted small" style="text-align:center">収録 ' + Number(total[0][0]).toLocaleString() + ' 項目 · オフライン</div>';
@@ -314,7 +314,7 @@
 
   function isBooked(id) { return book.some((b) => b.id === id); }
 
-  function renderEntry(id) {
+  function renderEntry(id, page) {
     const ents = loadEntries(id);
     if (!ents.length) { view.innerHTML = '<div class="empty">項目が見つかりません</div>'; return; }
     const main = ents[0];
@@ -329,6 +329,11 @@
       '<div class="tb-title">' + esc(main.word) + '</div>' +
       '<button class="star' + (isBooked(main.id) ? ' on' : '') + '" data-act="star" data-id="' + main.id + '" aria-label="単語帳">' +
       (isBooked(main.id) ? '★' : '☆') + '</button></div><article class="entry">';
+    if (page && ((page.alts && page.alts.length) || page.note)) {
+      html += '<div class="cands">' + (page.note ? '<span class="sh-note">' + esc(page.note) + '</span>' : '') +
+        (page.alts && page.alts.length ? '<span class="muted small">ほかの候補</span>' +
+          page.alts.map((a) => '<button class="chip link" data-open="' + a.id + '">' + esc(a.w) + '</button>').join('') : '') + '</div>';
+    }
     if (!kana && readings.length) html += '<div class="hw-read">' + esc(readings.join('・')) + '</div>';
     html += '<h1 class="hw">' + esc(main.word) + (kana && allKj.length ? '<span class="kj">【' + esc(allKj.join('・')) + '】</span>' : '') + '</h1>';
     if (!kana && allKj.length) html += '<div class="alt">表記：' + esc(allKj.join('・')) + '</div>';
@@ -372,7 +377,7 @@
       ents.forEach((e) => (e.body[k] || []).forEach((w) => { if (!ws.includes(w) && w !== main.word) ws.push(w); }));
       if (ws.length) html += '<div class="sub-h">' + label + '</div>' + chips(ws);
     }
-    html += '<div class="tap-hint">定義や例文の中の言葉をタップすると意味を表示します</div></article>';
+    html += '<div class="tap-hint">' + (settings.tapMode === 'popup' ? '定義や例文の中の言葉をタップすると意味を表示します' : '定義や例文の中の言葉をタップすると、その言葉のページに移動します（戻るで元のページへ）') + '</div></article>';
     view.innerHTML = html;
   }
 
@@ -500,8 +505,14 @@
     const text = textFrom(zone, c.node, c.off, 20);
     const m = longestMatch(text);
     if (!m) { toast('見つかりませんでした'); return true; }
-    if (!zone.closest('#sheet')) showHl(c.node, c.off, m.len);
-    openSheet(m);
+    const inSheet = !!zone.closest('#sheet');
+    if (!inSheet) showHl(c.node, c.off, m.len);
+    if (settings.tapMode === 'popup') { openSheet(m); return true; }
+    const first = m.entries[0];
+    const alts = [];
+    m.entries.forEach((e) => { if (e.word !== first.word && !alts.some((a) => a.w === e.word)) alts.push({ id: e.id, w: e.word }); });
+    const note = first.reasons && first.reasons.length ? first.key + ' ← ' + first.reasons.slice().reverse().join('・') : '';
+    setTimeout(() => push({ type: 'entry', id: first.id, alts, note }), inSheet ? 0 : 140);
     return true;
   }
 
@@ -581,6 +592,8 @@
       '<div class="set-row" style="display:block"><div class="row-between" style="margin:0"><span>文字の大きさ</span><span class="muted" id="size-val">' + settings.size + '%</span></div>' +
       '<input type="range" min="85" max="160" step="5" value="' + settings.size + '" id="size">' +
       '<div class="size-preview">言葉は心の使いである。</div></div>' +
+      '<div class="set-row"><span class="lbl">言葉をタップしたとき<small>定義・例文の中の言葉</small></span>' +
+      seg('tapMode', [['open', 'すぐ開く'], ['popup', 'ポップアップ']]) + '</div>' +
       '<div class="set-row"><span>テーマ</span>' + seg('theme', [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']]) + '</div>' +
       '<div class="set-row"><span class="lbl">ふりがな<small>定義・例文・語源のすべての漢字に読みを表示</small></span>' + sw('furigana') + '</div>' +
       '<div class="set-row"><span class="lbl">例文を表示<small>語義ごとの用例</small></span>' + sw('examples') + '</div></div>' +
